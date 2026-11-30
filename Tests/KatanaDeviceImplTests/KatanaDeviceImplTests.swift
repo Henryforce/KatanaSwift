@@ -12,16 +12,17 @@ struct KatanaGoMIDITests {
   @Test func testConnectionStatus() async throws {
     let midiManager = MockMIDIManager()
     let endpoint = MockMIDIEndpoint(name: "Katana", displayName: "Katana")
+    let inputEndpoint = MockMIDIEndpoint(name: "Katana", displayName: "Katana", uniqueID: 54321)
+    midiManager.inputEndpoints = [inputEndpoint]
     let katana = KatanaDeviceImpl(deviceType: .go, endpoint: endpoint, midiManager: midiManager)
 
-    // Initially disconnected
-    let status = await katana.connectionStatus()
-    #expect(status == .disconnected)
+    #expect(await katana.connectionStatus() == .disconnected)
 
-    // Mock connected state
-    // In connectionStatus, it checks if tags exist in managedInputConnections and managedOutputConnections
-    // let inputTag = "KatanaGo_In_\(endpoint.uniqueID)"
-    // let outputTag = "KatanaGo_Out_\(endpoint.uniqueID)"
+    try await katana.connect()
+    #expect(await katana.connectionStatus() == .connected)
+
+    await katana.disconnect()
+    #expect(await katana.connectionStatus() == .disconnected)
   }
 
   @Test func testConnectSuccess() async throws {
@@ -95,7 +96,7 @@ struct KatanaGoMIDITests {
 
     // Start reading in a separate Task
     let readTask = Task {
-      try await katana.readBank(CompBank.self)
+      try await katana.read(CompBank.self)
     }
 
     // Give it a moment to send the request and register the continuation
@@ -142,7 +143,7 @@ struct KatanaGoMIDITests {
 
     // Read CompBank on FX channel
     let readTask = Task {
-      try await katana.readFxBank(CompBank.self, channel: .fx)
+      try await katana.read(CompBank.self, channel: .fx)
     }
 
     try await Task.sleep(nanoseconds: 100_000_000)
@@ -166,7 +167,7 @@ struct KatanaGoMIDITests {
     dc30.inputVolume = 75
     dc30.echoRepeatTime = 450
 
-    try await katana.writeFxBank(dc30, channel: .fx)
+    try await katana.write(dc30, channel: .fx)
 
     let outputConnection =
       midiManager.managedOutputConnections["KatanaGo_Out_\(endpoint.uniqueID)"]
@@ -201,8 +202,8 @@ struct KatanaGoMIDITests {
       body.count >= 13 && Array(body[5...8]) == [0x20, 0x01, 0x11, 0x4A]
     }
     #expect(echoWrite != nil)
-    // 450 decimal is encoded as [0, 1, 28, 2] in this implementation
-    #expect(Array(echoWrite![9...12]) == [0, 1, 28, 2])
+    // 450 decimal (0x01C2) is encoded as 4-bit nibbles [0, 1, 12, 2]
+    #expect(Array(echoWrite![9...12]) == [0, 1, 12, 2])
   }
 
   @Test func testSelectPreset() async throws {

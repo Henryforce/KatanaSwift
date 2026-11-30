@@ -3,9 +3,9 @@ extension UInt8 {
     return [self]
   }
 
-  package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) -> UInt8? {
+  package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) throws -> UInt8 {
     guard array.validateArrayAndOffset(offset) else {
-      return nil
+      throw KatanaError.decodingFailed
     }
     return array[offset]
   }
@@ -17,15 +17,22 @@ extension UInt16 {
   }
 
   package func encodeToByteArray() -> [UInt8] {
-    return [UInt8(self >> 12), UInt8(self >> 8), UInt8(self >> 4), UInt8(self & 0xF)]
+    return [
+      UInt8((self >> 12) & 0xF),
+      UInt8((self >> 8) & 0xF),
+      UInt8((self >> 4) & 0xF),
+      UInt8(self & 0xF),
+    ]
   }
 
-  package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) -> UInt16? {
-    guard array.validateArrayAndOffset(offset) else {
-      return nil
+  package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) throws -> UInt16 {
+    guard offset >= 0, offset + 3 < array.count else {
+      throw KatanaError.decodingFailed
     }
-    return (UInt16(array[offset]) << 12) | (UInt16(array[offset + 1]) << 8)
-      | (UInt16(array[offset + 2]) << 4) | UInt16(array[offset + 3])
+    return (UInt16(array[offset] & 0xF) << 12)
+      | (UInt16(array[offset + 1] & 0xF) << 8)
+      | (UInt16(array[offset + 2] & 0xF) << 4)
+      | UInt16(array[offset + 3] & 0xF)
   }
 }
 
@@ -34,9 +41,9 @@ extension Bool {
     return [self ? 1 : 0]
   }
 
-  package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) -> Bool? {
+  package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) throws -> Bool {
     guard array.validateArrayAndOffset(offset) else {
-      return nil
+      throw KatanaError.decodingFailed
     }
     return array[offset] == 1
   }

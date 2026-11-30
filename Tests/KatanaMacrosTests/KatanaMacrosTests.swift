@@ -6,8 +6,7 @@ import XCTest
 @MainActor
 final class KatanaMacrosTests: XCTestCase {
   static let testMacros: [String: Macro.Type] = [
-    "KatanaBank": KatanaBankMacro.self,
-    "KatanaUInt8RawBytes": KatanaUInt8RawBytesMacro.self,
+    "KatanaBank": KatanaBankMacro.self
   ]
 
   func testKatanaBankMacro() {
@@ -44,40 +43,25 @@ final class KatanaMacrosTests: XCTestCase {
           public func loadWriteData(baseAddress: UInt32) -> [WriteData] {
             var writeData = [WriteData]()
             if self.$volume.updated {
-          var address = baseAddress + self.$volume.address
-          if (address & 0x80) != 0 {
-              address += 0x80
-          }
-          if (address & 0x8000) != 0 {
-              address += 0x8000
-          }
-          if (address & 0x800000) != 0 {
-              address += 0x800000
-          }
+          let address = RolandAddress.adding(self.$volume.address, to: baseAddress)
           writeData.append(WriteData(address: address, data: self.$volume.value.bytes))
             }
             if self.$enabled.updated {
-              var address = baseAddress + self.$enabled.address
-              if (address & 0x80) != 0 {
-              address += 0x80
-          }
-              if (address & 0x8000) != 0 {
-              address += 0x8000
-          }
-              if (address & 0x800000) != 0 {
-              address += 0x800000
-          }
+              let address = RolandAddress.adding(self.$enabled.address, to: baseAddress)
               writeData.append(WriteData(address: address, data: self.$enabled.value.bytes))
             }
             return writeData
           }
 
-          public static func buildFromByteArray(_ array: [UInt8]) -> Self {
-            let template = Self()
-            return Self(
-              volume: UInt8.decodeFromByteArray(array, offset: Int(template.$volume.address)),
-              enabled: Bool.decodeFromByteArray(array, offset: Int(template.$enabled.address))
-            )
+          public static func buildFromByteArray(_ array: [UInt8]) throws -> Self {
+            var bank = Self()
+            let decoded_volume = try UInt8.decodeFromByteArray(
+          array, offset: Int(bank.$volume.address))
+            bank.$volume.setDecodedValue(decoded_volume)
+            let decoded_enabled = try Bool.decodeFromByteArray(
+              array, offset: Int(bank.$enabled.address))
+            bank.$enabled.setDecodedValue(decoded_enabled)
+            return bank
           }
         }
         """,
@@ -85,27 +69,48 @@ final class KatanaMacrosTests: XCTestCase {
     )
   }
 
-  func testKatanaUInt8RawBytesMacro() {
+  func testKatanaBankMacroIgnoresComputedProperties() {
     assertMacroExpansion(
       """
-      @KatanaUInt8RawBytes
-      public enum TestEnum: UInt8 {
-        case off = 0x00
-        case on = 0x01
+      @KatanaBank
+      public struct ComputedBank: KatanaGoBank {
+        @Parameter(at: 0x00)
+        public var volume: UInt8 = 50
+
+        public var doubledVolume: UInt8 { volume * 2 }
       }
       """,
       expandedSource: """
-        public enum TestEnum: UInt8 {
-          case off = 0x00
-          case on = 0x01
+        public struct ComputedBank: KatanaGoBank {
+          @Parameter(at: 0x00)
+          public var volume: UInt8 = 50
 
-            public var bytes: [UInt8] {
-              return [self.rawValue]
-            }
+          public var doubledVolume: UInt8 { volume * 2 }
 
-            package static func decodeFromByteArray(_ array: [UInt8], offset: Int = 0) -> Self {
-              return Self(rawValue: array[offset])!
+            public init(volume: UInt8? = nil) {
+              if let volume {
+                  self.volume = volume
+              }
             }
+        }
+
+        extension ComputedBank: WritableBank {
+          public func loadWriteData(baseAddress: UInt32) -> [WriteData] {
+            var writeData = [WriteData]()
+            if self.$volume.updated {
+          let address = RolandAddress.adding(self.$volume.address, to: baseAddress)
+          writeData.append(WriteData(address: address, data: self.$volume.value.bytes))
+            }
+            return writeData
+          }
+
+          public static func buildFromByteArray(_ array: [UInt8]) throws -> Self {
+            var bank = Self()
+            let decoded_volume = try UInt8.decodeFromByteArray(
+          array, offset: Int(bank.$volume.address))
+            bank.$volume.setDecodedValue(decoded_volume)
+            return bank
+          }
         }
         """,
       macros: Self.testMacros
